@@ -1,0 +1,12 @@
+data_dir: data/ravdess
+model_name: facebook/wav2vec2-base
+sample_rate: 16000
+max_duration: 8
+num_labels: 4
+epochs: 10
+batch_size: 4
+gradient_accumulation_steps: 2
+learning_rate: 1.0e-5
+weight_decay: 0.01
+warmup_ratio: 0.1
+seed: 42
