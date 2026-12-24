@@ -1,4 +1,11 @@
-data/
+data/*
+!data/splits/
+data/splits/*
+!data/splits/train.csv
+!data/splits/val.csv
+!data/splits/test.csv
+!data/splits/noise_train.csv
+!data/splits/noise_test.csv
 outputs/
 __pycache__/
 *.py[cod]

@@ -5,3 +5,8 @@ numpy
 pyyaml
 soundfile
 scipy
+onnx
+onnxruntime
+onnxscript
+matplotlib>=3.8
+nvidia-ml-py

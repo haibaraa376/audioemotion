@@ -1,12 +1,49 @@
-data_dir: data/ravdess
-model_name: facebook/wav2vec2-base
-sample_rate: 16000
-max_duration: 8
-num_labels: 4
-epochs: 10
-batch_size: 4
-gradient_accumulation_steps: 2
-learning_rate: 1.0e-5
-weight_decay: 0.01
-warmup_ratio: 0.1
-seed: 42
+data:
+  ravdess_dir: data/ravdess
+  splits_dir: data/splits
+  labels: [Happy, Angry, Sad, Fearful, Neutral]
+  emotion_codes:
+    "01": Neutral
+    "02": Neutral
+    "03": Happy
+    "04": Sad
+    "05": Angry
+    "06": Fearful
+  actors:
+    train: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+    val: [19, 20, 21]
+    test: [22, 23, 24]
+
+feature:
+  sample_rate: 16000
+  duration: 3.0
+  n_mels: 64
+  n_fft: 1024
+  hop_length: 256
+
+noise:
+  esc50_dir: data/esc50
+  esc50_categories: [keyboard_typing, mouse_click, clock_tick, vacuum_cleaner, washing_machine, engine, rain, door_wood_knock, footsteps, breathing, coughing]
+  esc50_test_folds: [5]
+  train_probability: 0.5
+  train_snr_db: [-5, 20]
+  test_snr_db: [20, 10, 0, -5]
+
+model:
+  wav2vec2_source: facebook/wav2vec2-base
+  wav2vec2_freeze_feature_encoder: true
+
+train:
+  seed: 42
+  epochs: 10
+  batch_size: 16
+  wav2vec2_batch_size: 4
+  gradient_accumulation_steps: 2
+  learning_rate: 0.001
+  wav2vec2_learning_rate: 0.00001
+  weight_decay: 0.01
+  amp: true
+  cpu_threads: 4
+  power_sample_seconds: 1.0
+  electricity_cny_per_kwh: 0.60
+  carbon_kg_co2_per_kwh: 0.55
