@@ -1,0 +1,59 @@
+{
+  "duration_seconds": 3.0,
+  "cpu_threads": 4,
+  "gpu_device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "latency_repeats": 30,
+  "latency_scope": "FP32 model forward, batch=1, excludes preprocessing and transfer",
+  "flops_method": "torch FlopCounterMode, materialized weight parametrizations; supported operators only; multiply-add=2",
+  "lite_parameter_reduction": 0.8170314969668606,
+  "models": [
+    {
+      "model": "base_cnn",
+      "params": 104861,
+      "flops": 34809792,
+      "weight_mb": 0.419444,
+      "cpu_ms": 0.6956466666451888,
+      "gpu_ms": 0.7910833333274544
+    },
+    {
+      "model": "tf_msnet",
+      "params": 103133,
+      "flops": 34146240,
+      "weight_mb": 0.412532,
+      "cpu_ms": 1.988066666611606,
+      "gpu_ms": 1.847069999954935
+    },
+    {
+      "model": "tf_anet",
+      "params": 104921,
+      "flops": 34812452,
+      "weight_mb": 0.419684,
+      "cpu_ms": 1.7893766666626714,
+      "gpu_ms": 1.6351733333673717
+    },
+    {
+      "model": "tf_msanet",
+      "params": 113249,
+      "flops": 37320164,
+      "weight_mb": 0.452996,
+      "cpu_ms": 4.238283333324944,
+      "gpu_ms": 2.4541966666826434
+    },
+    {
+      "model": "lite_msanet",
+      "params": 20721,
+      "flops": 5485620,
+      "weight_mb": 0.082884,
+      "cpu_ms": 3.2712666666460186,
+      "gpu_ms": 3.724270000020624
+    },
+    {
+      "model": "wav2vec2",
+      "params": 94569861,
+      "flops": 42437833216,
+      "weight_mb": 378.279444,
+      "cpu_ms": 281.58394666667544,
+      "gpu_ms": 23.395303333321255
+    }
+  ]
+}

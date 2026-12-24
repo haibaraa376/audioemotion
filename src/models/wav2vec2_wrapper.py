@@ -24,4 +24,6 @@ class Wav2Vec2Classifier(nn.Module):
             self.model.freeze_feature_encoder()
 
     def forward(self, x):
+        variance = x.var(dim=-1, unbiased=False, keepdim=True)
+        x = (x - x.mean(dim=-1, keepdim=True)) / (variance + 1e-7).clamp_min(1e-7).sqrt()
         return self.model(input_values=x).logits

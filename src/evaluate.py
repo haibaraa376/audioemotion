@@ -91,10 +91,19 @@ def fmt(value, digits=4):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="config.yaml")
-    cfg = load_config(parser.parse_args().config)
+    parser.add_argument("--allow-partial", action="store_true", help="仅评测已有最佳权重的模型")
+    args = parser.parse_args()
+    root = PROJECT_ROOT / "outputs"
+    checkpoint_dir = root / "checkpoints"
+    checkpoints = {name: checkpoint_dir / name / "best.pt" for name in MODELS}
+    available = {name: path for name, path in checkpoints.items() if path.is_file()}
+    missing = sorted(checkpoints.keys() - available.keys())
+    if not available or (missing and not args.allow_partial):
+        raise FileNotFoundError(f"在 {checkpoint_dir} 缺少以下模型的 best.pt：{', '.join(missing)}")
+
+    cfg = load_config(args.config)
     torch.set_num_threads(cfg["train"]["cpu_threads"])
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    root = PROJECT_ROOT / "outputs"
     profile_path = root / "metrics" / "model_profile.json"
     profile = read_json(profile_path) if profile_path.is_file() else {}
     efficiency = {row["model"]: row for row in profile.get("models", [])}
@@ -112,10 +121,7 @@ def main():
     }
     print(f"{'Model':<13} {'Clean Acc':>10} {'Clean F1':>10} {'0dB Acc':>10} {'0dB F1':>10} "
           f"{'Seconds':>9} {'Power W':>9} {'kWh':>11} {'Source':>14}", flush=True)
-    for name in MODELS:
-        path = root / "checkpoints" / name / "best.pt"
-        if not path.is_file():
-            continue
+    for name, path in available.items():
         result = evaluate_checkpoint(path, cfg, fingerprints, test_conditions, device)
         energy_path = root / "logs" / name / "energy.json"
         energy = read_json(energy_path) if energy_path.is_file() else {}
@@ -138,8 +144,6 @@ def main():
                 "clean_macro_f1": clean["macro_f1"],
                 "gaussian_0db_macro_f1": noisy.get("macro_f1"),
             })
-    if not summary["models"]:
-        raise FileNotFoundError(f"未找到最佳权重：{root / 'checkpoints'}")
     path = root / "metrics" / "summary.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(summary, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")

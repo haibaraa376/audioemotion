@@ -98,13 +98,20 @@ class RavdessDataset(Dataset):
         elif noise_type != "clean":
             rng = random.Random(self.seed + index)
             generator = torch.Generator().manual_seed(self.seed + index)
+        if noise_type == "esc50":
+            # 首次采样命中静音后，最多再试 5 次。
+            for _ in range(6):
+                noise = read_audio(rng.choice(self.noise_paths), self.sample_rate)
+                if noise.numel() < self.samples:
+                    noise = noise.repeat((self.samples + noise.numel() - 1) // noise.numel())
+                start = rng.randrange(noise.numel() - self.samples + 1)
+                segment = noise[start:start + self.samples]
+                if segment.square().mean().sqrt() > 1e-6:
+                    waveform = add_noise_with_snr(waveform, segment, snr)
+                    break
+            else:
+                noise_type = "gaussian"
         if noise_type == "gaussian":
             waveform = add_noise_with_snr(waveform, torch.randn(self.samples, generator=generator), snr)
-        elif noise_type == "esc50":
-            noise = read_audio(rng.choice(self.noise_paths), self.sample_rate)
-            if noise.numel() < self.samples:
-                noise = noise.repeat((self.samples + noise.numel() - 1) // noise.numel())
-            start = rng.randrange(noise.numel() - self.samples + 1)
-            waveform = add_noise_with_snr(waveform, noise[start:start + self.samples], snr)
         values = self.mel(waveform) if self.mel is not None else waveform
         return {"input_values": values, "labels": record.label}

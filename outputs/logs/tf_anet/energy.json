@@ -1,0 +1,13 @@
+{
+  "duration_seconds": 288.0115081999993,
+  "average_power_w": 3.073646463219333,
+  "estimated_energy_kwh": 0.00024590154265149826,
+  "estimated_electricity_cost_cny": 0.00014754092559089894,
+  "estimated_carbon_kg_co2": 0.00013524584845832406,
+  "electricity_cny_per_kwh": 0.6,
+  "carbon_kg_co2_per_kwh": 0.55,
+  "power_source": "nvml",
+  "power_scope": "GPU board",
+  "power_samples": 286,
+  "power_sample_seconds": 1.0
+}

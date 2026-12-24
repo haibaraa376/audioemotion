@@ -56,14 +56,24 @@ def classification_scores(matrix):
     return {"accuracy": float(true_positive.sum() / matrix.sum()), "macro_f1": float(f1.mean())}
 
 
+def training_criterion(records, num_classes, device):
+    counts = torch.bincount(torch.tensor([record.label for record in records]), minlength=num_classes)
+    if len(counts) != num_classes or (counts == 0).any():
+        raise ValueError(f"训练集标签分布无效：{counts.tolist()}")
+    weights = len(records) / (num_classes * counts.float())
+    return nn.CrossEntropyLoss(weight=weights.to(device), label_smoothing=0.05)
+
+
 def run_epoch(model, loader, device, num_classes, amp, optimizer=None, scheduler=None,
-              scaler=None, accumulation=1):
+              scaler=None, accumulation=1, criterion=None):
     training = optimizer is not None
     model.train(training)
-    criterion = nn.CrossEntropyLoss()
+    if criterion is None:
+        criterion = nn.CrossEntropyLoss()
     if training:
         optimizer.zero_grad(set_to_none=True)
     loss_sum = torch.zeros((), device=device)
+    loss_weight = torch.zeros((), device=device)
     predictions, targets = [], []
     with torch.set_grad_enabled(training):
         for index, batch in enumerate(loader):
@@ -72,7 +82,9 @@ def run_epoch(model, loader, device, num_classes, amp, optimizer=None, scheduler
             with torch.autocast(device.type, enabled=amp):
                 logits = model(x)
                 loss = criterion(logits, y)
-            loss_sum += loss.detach() * len(y)
+            batch_weight = criterion.weight[y].sum() if criterion.weight is not None else len(y)
+            loss_sum += loss.detach() * batch_weight
+            loss_weight += batch_weight
             predictions.append(logits.detach().argmax(dim=1))
             targets.append(y)
             if training:
@@ -93,7 +105,7 @@ def run_epoch(model, loader, device, num_classes, amp, optimizer=None, scheduler
     matrix = confusion_matrix(
         torch.cat(targets).cpu().numpy(), torch.cat(predictions).cpu().numpy(), labels=range(num_classes),
     )
-    stats = {"loss": loss_sum.item() / len(loader.dataset), **classification_scores(matrix)}
+    stats = {"loss": (loss_sum / loss_weight).item(), **classification_scores(matrix)}
     if not all(math.isfinite(value) for value in stats.values()):
         raise RuntimeError(f"出现非有限训练或验证指标：{stats}")
     return stats, matrix.tolist()
@@ -103,15 +115,18 @@ def train_model(model_name, cfg, device, epochs, seed):
     set_seed(seed)
     settings = cfg["train"]
     amp = bool(settings["amp"] and device.type == "cuda")
-    model = build_model(model_name, len(cfg["data"]["labels"]), cfg).to(device)
+    class_count = len(cfg["data"]["labels"])
+    model = build_model(model_name, class_count, cfg).to(device)
     train_loader = make_loader(cfg, model_name, "train", device, "random", seed=seed)
     val_loader = make_loader(cfg, model_name, "val", device, seed=seed)
-    learning_rate = settings["wav2vec2_learning_rate"] if model_name == "wav2vec2" else settings["learning_rate"]
+    criterion = training_criterion(train_loader.dataset.records, class_count, device)
+    prefix = "wav2vec2_" if model_name == "wav2vec2" else ""
+    learning_rate = settings[prefix + "learning_rate"]
     optimizer = torch.optim.AdamW(
         (param for param in model.parameters() if param.requires_grad),
         lr=learning_rate, weight_decay=settings["weight_decay"],
     )
-    accumulation = settings["gradient_accumulation_steps"]
+    accumulation = settings[prefix + "gradient_accumulation_steps"]
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=epochs * math.ceil(len(train_loader) / accumulation),
     )
@@ -122,7 +137,7 @@ def train_model(model_name, cfg, device, epochs, seed):
     checkpoint = output / "checkpoints" / model_name / "best.pt"
     checkpoint.parent.mkdir(parents=True, exist_ok=True)
     checkpoint_cfg = copy.deepcopy(cfg)
-    checkpoint_cfg["train"].update(seed=seed, epochs=epochs)
+    checkpoint_cfg["train"].update(seed=seed, epochs=epochs, gradient_accumulation_steps=accumulation)
     if model_name == "wav2vec2":
         checkpoint_cfg["model"]["wav2vec2_architecture"] = model.model.config.to_dict()
     metadata = {
@@ -131,16 +146,17 @@ def train_model(model_name, cfg, device, epochs, seed):
     }
     best_f1 = -1.0
     fields = ["epoch", "train_loss", "train_accuracy", "train_macro_f1", "val_loss", "val_accuracy", "val_macro_f1"]
-    print(f"{model_name}: device={device}, epochs={epochs}, seed={seed}, amp={amp}", flush=True)
+    print(f"{model_name}: device={device}, epochs={epochs}, seed={seed}, amp={amp}, "
+          f"lr={learning_rate}, accumulation={accumulation}, class_weights={criterion.weight.tolist()}", flush=True)
     with EnergyMonitor(device, settings) as monitor, (logs / "history.csv").open(
         "w", encoding="utf-8", newline="",
     ) as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         for epoch in range(1, epochs + 1):
-            class_count = len(cfg["data"]["labels"])
             train, _ = run_epoch(
                 model, train_loader, device, class_count, amp, optimizer, scheduler, scaler, accumulation,
+                criterion=criterion,
             )
             val, _ = run_epoch(model, val_loader, device, class_count, amp)
             writer.writerow({
@@ -172,15 +188,17 @@ def main():
     parser.add_argument("--seed", type=int)
     args = parser.parse_args()
     cfg = load_config(args.config)
-    epochs = args.epochs if args.epochs is not None else cfg["train"]["epochs"]
     seed = args.seed if args.seed is not None else cfg["train"]["seed"]
-    if epochs < 1 or any(cfg["train"][key] < 1 for key in (
-        "batch_size", "wav2vec2_batch_size", "gradient_accumulation_steps", "cpu_threads",
+    if (args.epochs is not None and args.epochs < 1) or any(cfg["train"][key] < 1 for key in (
+        "epochs", "wav2vec2_epochs", "batch_size", "wav2vec2_batch_size", "cpu_threads",
+        "gradient_accumulation_steps", "wav2vec2_gradient_accumulation_steps",
     )):
         parser.error("训练轮数、批大小、梯度累积步数及线程数必须为正")
     torch.set_num_threads(cfg["train"]["cpu_threads"])
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     for name in MODELS if args.model == "all" else (args.model,):
+        epoch_key = "wav2vec2_epochs" if name == "wav2vec2" else "epochs"
+        epochs = args.epochs if args.epochs is not None else cfg["train"][epoch_key]
         train_model(name, cfg, device, epochs, seed)
 
 
