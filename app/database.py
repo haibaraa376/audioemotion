@@ -154,6 +154,12 @@ def media_keys(uid):
         return {item["audio_key"] for item in result.get("items", [result]) if item["status"] == "ok"}
 
 
+def exists(uid):
+    with connection() as db:
+        return db.execute("SELECT 1 FROM recognition_records WHERE id=? UNION ALL "
+                          "SELECT 1 FROM qc_tasks WHERE id=?", (uid, uid)).fetchone() is not None
+
+
 def delete(uid, kind):
     table = "recognition_records" if kind in ("predict", "noise") else "qc_tasks"
     with connection() as db:

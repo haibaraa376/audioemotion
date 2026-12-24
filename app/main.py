@@ -2,10 +2,11 @@
 
 from contextlib import asynccontextmanager, contextmanager
 import json
+import logging
 from pathlib import Path
 import shutil
 from threading import Lock
-from typing import Literal
+from typing import Literal, get_args
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
@@ -13,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+import numpy as np
 import soundfile as sf
 
 from src.audio_utils import fit_audio, read_audio
@@ -28,13 +30,41 @@ MAX_BATCH = 100 * MIB
 MAX_FILES = 10
 MAX_SECONDS = 600
 lock = Lock()
-pending_deletions = set()
 Kind = Literal["predict", "noise", "long", "batch"]
+
+
+def cleanup_media(uid, marker):
+    folder = db.MEDIA / uid
+    if folder.is_symlink() or folder.resolve() != db.MEDIA.resolve() / uid:
+        raise OSError("媒体目录异常")
+    if folder.exists():
+        shutil.rmtree(folder)
+    marker.unlink(missing_ok=True)
+
+
+def retry_cleanup():
+    # 标记位于目录外，部分文件删除失败时仍可重试。
+    for marker in db.MEDIA.glob("*.pending-delete-*"):
+        try:
+            uid = UUID(marker.stem)
+        except ValueError:
+            continue
+        if (uid.version != 4 or str(uid) != marker.stem or marker.is_symlink()
+                or marker.suffix.removeprefix(".pending-delete-") not in get_args(Kind)):
+            continue
+        try:
+            if db.exists(str(uid)):
+                marker.unlink()
+            else:
+                cleanup_media(str(uid), marker)
+        except OSError:
+            logging.getLogger(__name__).warning("媒体清理仍待重试：%s", uid)
 
 
 @asynccontextmanager
 async def lifespan(app):
     db.initialize()
+    retry_cleanup()
     app.state.engine = InferenceEngine()
     yield
 
@@ -81,6 +111,31 @@ def check_models(ids):
         raise HTTPException(503, "所选模型权重缺失")
 
 
+def ensure_wav(path):
+    """保留标准 PCM WAV，其他编码逐块转为浮点 WAV，避免量化或限幅。"""
+    info = sf.info(path)
+    if info.frames <= 0 or info.samplerate <= 0:
+        raise HTTPException(400, "音频无有效采样")
+    if info.frames > info.samplerate * MAX_SECONDS:
+        raise HTTPException(413, "录音超过 10 分钟")
+    if info.format == "WAV" and info.subtype in ("PCM_16", "FLOAT") and info.channels <= 2:
+        return
+    temporary = path.with_suffix(".tmp")
+    try:
+        with sf.SoundFile(path) as source, sf.SoundFile(
+            temporary, "w", samplerate=info.samplerate, channels=1, format="WAV", subtype="FLOAT"
+        ) as target:
+            for block in source.blocks(blocksize=65536, dtype="float32", always_2d=True):
+                if not np.isfinite(block).all():
+                    raise HTTPException(400, "音频包含非有限值")
+                target.write(block.mean(axis=1))
+            if not target.frames:
+                raise HTTPException(400, "音频无有效采样")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def upload(file, path, total):
     size = 0
     with path.open("xb") as out:
@@ -94,13 +149,9 @@ def upload(file, path, total):
     if not size:
         raise HTTPException(400, "音频文件为空")
     try:
-        info = sf.info(path)
+        ensure_wav(path)
     except (RuntimeError, ValueError):
         raise HTTPException(400, "无法解码音频")
-    if info.frames <= 0 or info.samplerate <= 0:
-        raise HTTPException(400, "音频无有效采样")
-    if info.frames > info.samplerate * MAX_SECONDS:
-        raise HTTPException(413, "录音超过 10 分钟")
     return total + size
 
 
@@ -250,16 +301,19 @@ def export(kind: Kind | None = None, model_id: str | None = None, q: str = "", i
 def delete(id: UUID, kind: Kind):
     uid = str(id)
     with lock:
-        if (uid, kind) not in pending_deletions and not db.delete(uid, kind):
+        marker = db.MEDIA / f"{uid}.pending-delete-{kind}"
+        if db.exists(uid):
+            # 先落盘标记，确保数据库提交后即使进程退出也能恢复清理。
+            marker.touch()
+            if not db.delete(uid, kind):
+                marker.unlink()
+                raise HTTPException(404, "记录不存在")
+        elif not marker.is_file():
             raise HTTPException(404, "记录不存在")
-        folder = db.MEDIA / uid
         try:
-            if folder.exists():
-                shutil.rmtree(folder)
+            cleanup_media(uid, marker)
         except OSError:
-            pending_deletions.add((uid, kind))
             raise HTTPException(500, "记录已删除，媒体清理失败，请重试删除")
-        pending_deletions.discard((uid, kind))
     return {"deleted": True, "id": uid}
 
 
@@ -270,6 +324,10 @@ def media(id: UUID, key: str):
     if (key not in db.media_keys(uid) or path.resolve() != db.MEDIA.resolve() / uid / key
             or not path.is_file()):
         raise HTTPException(404, "音频不存在")
+    # 旧记录可能只有 WAV 后缀，首次试听时按实际编码修复。
+    if sf.info(path).format != "WAV":
+        with lock:
+            ensure_wav(path)
     return FileResponse(path, media_type="audio/wav")
 
 

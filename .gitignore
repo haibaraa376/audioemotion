@@ -1,4 +1,23 @@
 data/*
+# 原始录音与临时测试音频
+*.[wW][aA][vV]
+*.wavex
+*.flac
+*.mp3
+*.ogg
+*.opus
+*.aif
+*.aiff
+*.m4a
+*.aac
+*.wma
+*.webm
+*.au
+*.caf
+*.w64
+*.rf64
+*.pcm
+*.raw
 !data/splits/
 data/splits/*
 !data/splits/train.csv
