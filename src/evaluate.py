@@ -11,9 +11,9 @@ if __package__ in (None, ""):
 
 import torch
 
-from src.dataset import csv_rows
+from src.dataset import noise_splits
 from src.models import MODELS, build_model
-from src.settings import PROJECT_ROOT, SPLITS, load_config, project_path
+from src.settings import PROJECT_ROOT, SPLITS, load_config
 from src.train import make_loader, run_epoch, split_fingerprints
 
 
@@ -24,15 +24,7 @@ def read_json(path):
 def conditions(cfg):
     items = [("clean", None)]
     noise_types = ["gaussian"]
-    directory = project_path(cfg["data"]["splits_dir"])
-    noise_test = directory / "noise_test.csv"
-    noise_train = directory / "noise_train.csv"
-    if noise_test.is_file():
-        if noise_train.is_file():
-            train_paths = {project_path(row["path"]).resolve() for row in csv_rows(noise_train)}
-            test_paths = {project_path(row["path"]).resolve() for row in csv_rows(noise_test)}
-            if train_paths & test_paths:
-                raise ValueError("ESC-50 训练与测试噪声文件有重叠")
+    if noise_splits(cfg):
         noise_types.append("esc50")
     for noise_type in noise_types:
         items.extend((noise_type, snr) for snr in cfg["noise"]["test_snr_db"])
@@ -47,16 +39,16 @@ def evaluate_checkpoint(path, cfg, cfg_fingerprints, test_conditions, device):
         saved_fingerprints.get(f"{split}.csv") != cfg_fingerprints[f"{split}.csv"] for split in SPLITS
     ):
         raise ValueError(f"模型名或数据清单已改变：{path}")
-    trained_noise = saved_fingerprints.get("noise_train.csv")
-    if trained_noise is not None and any(kind == "esc50" for kind, _ in test_conditions):
-        if trained_noise != cfg_fingerprints.get("noise_train.csv"):
-            raise ValueError(f"需要原训练噪声清单来核对 ESC-50 测试隔离：{path}")
+    if saved_fingerprints != cfg_fingerprints:
+        raise ValueError(f"噪声划分与训练时不一致：{path}")
     saved = checkpoint["config"]
-    if saved["feature"] != cfg["feature"] or saved["data"]["labels"] != cfg["data"]["labels"]:
+    if saved["feature"] != cfg["feature"] or saved["data"] != cfg["data"]:
         raise ValueError(f"声学配置或标签顺序与权重不一致：{path}")
+    if saved["noise"] != cfg["noise"] or checkpoint["seed"] != cfg["train"]["seed"]:
+        raise ValueError(f"噪声配置或随机种子与权重不一致：{path}")
     count = len(cfg["data"]["labels"])
     model = build_model(name, count, saved)
-    model.load_state_dict(checkpoint["state_dict"])
+    model.load_state_dict(checkpoint["state_dict"], strict=True)
     del checkpoint["state_dict"]
     model.to(device)
     tests = {}
@@ -79,6 +71,7 @@ def evaluate_checkpoint(path, cfg, cfg_fingerprints, test_conditions, device):
         "best_epoch": checkpoint["epoch"],
         "best_validation": checkpoint["validation"],
         "training_seed": checkpoint["seed"],
+        "augmentation": checkpoint["augmentation"],
         "epochs_requested": saved["train"]["epochs"],
         "test": tests,
     }
@@ -112,6 +105,7 @@ def main():
     summary = {
         "schema_version": 1,
         "labels": cfg["data"]["labels"],
+        "feature": cfg["feature"],
         "eval_seed": cfg["train"]["seed"],
         "test_conditions": [{"noise": kind, "snr_db": snr} for kind, snr in test_conditions],
         "split_fingerprints": fingerprints,
@@ -143,6 +137,7 @@ def main():
                 "depthwise": name == "lite_msanet",
                 "clean_macro_f1": clean["macro_f1"],
                 "gaussian_0db_macro_f1": noisy.get("macro_f1"),
+                "esc50_0db_macro_f1": result["test"].get("esc50", {}).get("0", {}).get("macro_f1"),
             })
     path = root / "metrics" / "summary.json"
     path.parent.mkdir(parents=True, exist_ok=True)

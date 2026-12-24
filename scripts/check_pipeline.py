@@ -10,8 +10,8 @@ import torch
 from torch.utils.data import DataLoader
 
 from src.audio_utils import add_noise_with_snr
-from src.dataset import RavdessDataset, read_split
-from src.settings import SPLITS, load_config, project_path
+from src.dataset import RavdessDataset, noise_splits, read_split
+from src.settings import SPLITS, load_config
 
 
 def main():
@@ -33,11 +33,13 @@ def main():
 
     clean = RavdessDataset(cfg, "test", "waveform")
     noise_types = ["gaussian"]
-    if (project_path(cfg["data"]["splits_dir"]) / "noise_test.csv").is_file():
+    noise = noise_splits(cfg)
+    if noise:
+        print(f"ESC-50 train={len(noise['train'])}, test={len(noise['test'])}, file/source overlap=0")
         noise_types.append("esc50")
     for noise_type in noise_types:
         for snr in cfg["noise"]["test_snr_db"]:
-            noisy = RavdessDataset(cfg, "test", "waveform", noise_type, snr)
+            noisy = RavdessDataset(cfg, "test", "waveform", noise_type, snr, cfg["train"]["seed"])
             errors = []
             for index in range(len(clean)):
                 signal = clean[index]["input_values"].double()

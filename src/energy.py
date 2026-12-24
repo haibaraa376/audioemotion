@@ -1,6 +1,7 @@
 """定时采样 GPU 板卡功耗，并按实际训练时长估算能耗。"""
 
 import os
+from math import isfinite
 import subprocess
 from threading import Event, Thread
 from time import perf_counter
@@ -11,6 +12,7 @@ class EnergyMonitor:
         self.cfg = cfg
         self.device = device
         self.points = []
+        self.failed_samples = 0
         self.stop = Event()
         self.shutdown = None
         self.source = "unavailable_cpu" if device.type == "cpu" else "unavailable_gpu"
@@ -59,13 +61,16 @@ class EnergyMonitor:
         while not self.stop.is_set():
             try:
                 power = self.read_power()
-                if power >= 0:
+                if isfinite(power) and power >= 0:
                     self.points.append((perf_counter() - self.started, power))
+                else:
+                    self.failed_samples += 1
             except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
-                pass
+                self.failed_samples += 1
             except Exception as exc:
                 if not type(exc).__name__.startswith("NVMLError"):
                     raise
+                self.failed_samples += 1
             self.stop.wait(self.cfg["power_sample_seconds"])
 
     def __exit__(self, *_):
@@ -79,7 +84,7 @@ class EnergyMonitor:
     def report(self):
         points = [(t, w) for t, w in self.points if t <= self.duration]
         mean = kwh = None
-        if points:
+        if len(points) >= 2:
             samples = [(0, points[0][1]), *points, (self.duration, points[-1][1])]
             watt_seconds = sum(
                 (end - start) * (first + last) / 2
@@ -99,6 +104,11 @@ class EnergyMonitor:
             "carbon_kg_co2_per_kwh": carbon,
             "power_source": self.source if points else f"unavailable_{self.device.type}",
             "power_scope": "GPU board" if self.device.type == "cuda" else "CPU power unavailable",
+            "measurement_window": "training loop including validation and checkpoint writes",
+            "min_power_w": min((w for _, w in points), default=None),
+            "max_power_w": max((w for _, w in points), default=None),
+            "sample_span_seconds": points[-1][0] - points[0][0] if points else 0,
+            "failed_samples": self.failed_samples,
             "power_samples": len(points),
             "power_sample_seconds": self.cfg["power_sample_seconds"],
         }

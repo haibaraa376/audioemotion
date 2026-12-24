@@ -143,6 +143,11 @@ def train_model(model_name, cfg, device, epochs, seed):
     metadata = {
         "model": model_name, "config": checkpoint_cfg, "seed": seed,
         "split_fingerprints": split_fingerprints(cfg),
+        "augmentation": {
+            "types": ["gaussian", "esc50"] if train_loader.dataset.noise_paths else ["gaussian"],
+            "probability": cfg["noise"]["train_probability"],
+            "snr_db": cfg["noise"]["train_snr_db"],
+        },
     }
     best_f1 = -1.0
     fields = ["epoch", "train_loss", "train_accuracy", "train_macro_f1", "val_loss", "val_accuracy", "val_macro_f1"]

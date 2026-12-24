@@ -43,11 +43,13 @@ def prepare_noise(cfg, output):
         path = root / "audio" / row["filename"]
         if not path.is_file():
             raise FileNotFoundError(path)
-        groups["test" if fold in folds else "train"].append((portable_path(path), row["category"], fold))
+        groups["test" if fold in folds else "train"].append(
+            (portable_path(path), row["category"], fold, row["src_file"]),
+        )
     if not all(groups.values()) or set(row[0] for row in groups["train"]) & set(row[0] for row in groups["test"]):
         raise ValueError("ESC-50 训练与测试清单必须非空且音频互斥")
     for name, rows in groups.items():
-        write_csv(paths[name], ("path", "category", "fold"), sorted(rows))
+        write_csv(paths[name], ("path", "category", "fold", "src_file"), sorted(rows))
         print(f"ESC-50 {name}: {len(rows)} clips")
 
 
