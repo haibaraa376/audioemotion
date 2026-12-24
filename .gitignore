@@ -8,6 +8,8 @@ data/splits/*
 !data/splits/noise_test.csv
 # Keep reviewable experiment results. Ignore checkpoints and other artifacts.
 outputs/*
+outputs/app.db*
+outputs/app_media/
 !outputs/metrics/
 outputs/metrics/*
 !outputs/metrics/summary.json

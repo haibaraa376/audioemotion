@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>声学工作台 · 语音情感识别</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <aside>
+    <div class="brand"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>声学工作台</div>
+    <nav>
+      <button data-page="predict" aria-label="语音识别"><i class="icon mic"></i><span>语音识别</span></button>
+      <button data-page="qc" aria-label="客服辅助质检"><i class="icon check"></i><span>客服辅助质检</span></button>
+      <button data-page="noise" aria-label="抗噪对比"><i class="icon sliders"></i><span>抗噪对比</span></button>
+      <button data-page="experiments" aria-label="实验分析"><i class="icon chart"></i><span>实验分析</span></button>
+      <button data-page="history" aria-label="历史记录"><i class="icon clock"></i><span>历史记录</span></button>
+    </nav>
+    <div class="local"><i></i><span>本地推理服务</span></div>
+  </aside>
+  <main>
+    <header><h1></h1><span id="status" role="status"></span></header>
+    <section id="predict">
+      <form class="controls">
+        <label class="upload">录音文件<input type="file" name="file" accept="audio/*" required></label>
+        <label>识别模型<select name="model_id" required></select></label>
+        <button class="primary">开始识别</button>
+      </form>
+      <div class="result"></div>
+    </section>
+    <section id="qc" hidden>
+      <div class="tabs"><button data-mode="long" class="active">单录音</button><button data-mode="batch">批量分析</button></div>
+      <form class="controls">
+        <label class="upload">录音文件<input type="file" name="file" accept="audio/*" required></label>
+        <label>识别模型<select name="model_id" required></select></label>
+        <label>筛查阈值<input type="number" name="threshold" min="0" max="1" step="any" value="0.6" required></label>
+        <button class="primary">开始质检</button>
+        <fieldset id="labels"><legend>疑似负面类别</legend></fieldset>
+      </form>
+      <p class="hint">分数来自未校准的模型输出，疑似片段仅供人工复核。</p>
+      <div class="result"></div>
+    </section>
+    <section id="noise" hidden>
+      <form class="controls">
+        <label class="upload">录音文件<input type="file" name="file" accept="audio/*" required></label>
+        <label>噪声类型<select name="noise_type"><option value="gaussian">高斯白噪声</option><option value="esc50">ESC-50 环境音</option></select></label>
+        <label>SNR (dB)<input type="number" name="snr_db" value="0" min="-5" max="20" step="any" required></label>
+        <label>随机种子<input type="number" name="seed" value="42" min="0" max="9007199254740991" required></label>
+        <button class="primary">开始对比</button>
+        <fieldset id="models"><legend>对比模型</legend></fieldset>
+      </form>
+      <div class="result"></div>
+    </section>
+    <section id="experiments" hidden><div class="result"></div></section>
+    <section id="history" hidden>
+      <form class="controls">
+        <label>类型<select name="kind"><option value="">全部类型</option></select></label>
+        <label>模型<select name="model_id"><option value="">全部模型</option></select></label>
+        <label class="upload">文件名<input type="search" name="q" placeholder="搜索文件名"></label>
+        <button class="primary">查询</button>
+        <a class="button" id="export" download>导出 CSV</a>
+      </form>
+      <div class="result"></div>
+    </section>
+  </main>
+  <dialog><button aria-label="关闭">关闭</button><img alt="实验图表"></dialog>
+</body>
+</html>
